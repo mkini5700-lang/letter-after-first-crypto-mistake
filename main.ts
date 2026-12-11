@@ -52,6 +52,26 @@ function buildLetter(): string {
 const MIN_CHARS = 1;
 const MAX_CHARS = 700;
 
+// The letter is pinned to its exact shape, not just the gate: any
+// edit to a paragraph — a dropped word, an added sentence — changes
+// the length or the line count and must fail here rather than ship
+// a different letter. Pinned from the verified output: 561 chars,
+// 7 lines (one per paragraph plus three blank separators), no
+// paragraph longer than 300 chars, no double spaces anywhere.
+const EXPECTED_CHARS = 561;
+const EXPECTED_LINES = 7;
+const MAX_PARAGRAPH_CHARS = 300;
+
+// One anchor per paragraph, checked in order: each beat of the
+// letter must carry the phrase that makes it that beat, so a
+// paragraph swapped for a generic line cannot pass.
+const ANCHORS: readonly { paragraph: number; phrase: string }[] = [
+  { paragraph: 1, phrase: "Hey," },
+  { paragraph: 2, phrase: "hollow, embarrassed feeling" },
+  { paragraph: 3, phrase: "changes how you sleep" },
+  { paragraph: 4, phrase: "ahead of where I was" },
+];
+
 const LETTER = buildLetter();
 
 function fail(message: string): never {
@@ -69,6 +89,15 @@ function validate(letter: string): void {
   }
   if (letter.trim().length === 0) {
     fail("entry must not be blank");
+  }
+  // The pinned shape: exact length and exact line count, so the
+  // letter that ships is the letter that was written — nothing
+  // added, nothing cut.
+  if (letter.length !== EXPECTED_CHARS) {
+    fail(`entry is ${letter.length} chars, expected exactly ${EXPECTED_CHARS}`);
+  }
+  if (letter.split("\n").length !== EXPECTED_LINES) {
+    fail(`entry must have exactly ${EXPECTED_LINES} lines`);
   }
   // The paragraphs must compose exactly: the letter is nothing more
   // and nothing less than the paragraphs joined with blank lines, in
@@ -89,6 +118,21 @@ function validate(letter: string): void {
       fail(`entry paragraph ${i + 1} does not match`);
     }
   }
+  // Each paragraph on its own terms: non-blank, no stray whitespace
+  // at either end, and short enough that no beat can turn into a
+  // second letter of its own.
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (part.trim().length === 0) {
+      fail(`entry paragraph ${i + 1} must not be blank`);
+    }
+    if (part !== part.trim()) {
+      fail(`entry paragraph ${i + 1} has leading or trailing whitespace`);
+    }
+    if (part.length > MAX_PARAGRAPH_CHARS) {
+      fail(`entry paragraph ${i + 1} is ${part.length} chars, at most ${MAX_PARAGRAPH_CHARS}`);
+    }
+  }
   // No triple newlines and no trailing newline: the letter ends on
   // its last word, with exactly one blank line between paragraphs.
   if (letter.includes("\n\n\n")) {
@@ -97,25 +141,26 @@ function validate(letter: string): void {
   if (letter.endsWith("\n")) {
     fail("entry must not end with a newline");
   }
-  // No line may carry trailing whitespace.
+  // No line may carry trailing whitespace, and no double space may
+  // hide anywhere: both are typos the eye skips and the gate would not catch.
   for (const line of letter.split("\n")) {
     if (line !== line.trimEnd()) {
       fail("entry line has trailing whitespace");
     }
   }
+  if (letter.includes("  ")) {
+    fail("entry must not contain a double space");
+  }
   // The letter must hold its anchors: the greeting, the named
   // feeling, the one lesson, and the encouragement to keep going.
+  // Each anchor is checked against its own paragraph, in order.
   if (!letter.startsWith("Hey,")) {
     fail("entry must open as a letter to a friend");
   }
-  if (!letter.includes("hollow, embarrassed feeling")) {
-    fail("entry must name how the mistake feels");
-  }
-  if (!letter.includes("changes how you sleep")) {
-    fail("entry must hold the one lesson: the sleep test");
-  }
-  if (!letter.includes("ahead of where I was")) {
-    fail("entry must end on encouragement to keep going");
+  for (const anchor of ANCHORS) {
+    if (!parts[anchor.paragraph - 1].includes(anchor.phrase)) {
+      fail(`entry paragraph ${anchor.paragraph} must hold its anchor`);
+    }
   }
   // Exactly one lesson: the word "lesson" never appears, and the
   // letter must not stack advice — one "rule" only.
